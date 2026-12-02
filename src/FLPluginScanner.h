@@ -73,6 +73,7 @@ private:
 
     bool m_initialized = false;
     bool m_discovered = false;
+    bool m_flexUsesDirectPackPaths = false;
     mutable std::recursive_mutex m_scanMutex;
     std::string m_flAppPath;
     std::string m_flRootPath;

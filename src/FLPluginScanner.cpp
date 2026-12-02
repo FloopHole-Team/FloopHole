@@ -278,8 +278,9 @@ std::string FLPluginScanner::getDataPath(uint32_t id, uint8_t index) const {
                 (id == FLData_GeneratorPlugins ? "Plugins/Fruity/Generators" : "Plugins/Fruity/Effects");
             break;
         case FLData_SharedPacks:
-            // FLEX appends its own "FLEX/" subdirectory to this SDK path.
-            path = user ? (root / "..").lexically_normal() : root / "Data/Patches/Packs";
+            // Older FLEX appends FLEX/Packs itself; Windows FLEX 2 expects the full pack path.
+            path = m_flexUsesDirectPackPaths ? fs::u8path(getFlexDataPath(index)) / "Packs" :
+                user ? (root / "..").lexically_normal() : root / "Data/Patches/Packs";
             break;
         case FLData_Packs: path = root / (user ? "Presets/Packs" : "Data/Patches/Packs"); break;
         case FLData_Scores: path = root / (user ? "Presets/Scores" : "Data/Patches/Scores"); break;
@@ -305,8 +306,10 @@ std::string FLPluginScanner::getDataPath(uint32_t id, uint8_t index) const {
 }
 
 std::string FLPluginScanner::getFlexDataPath(uint8_t index) const {
-    const auto parent = getDataPath(FLData_SharedPacks, index);
-    return parent.empty() ? "" : parent + "FLEX" + static_cast<char>(fs::path::preferred_separator);
+    const auto root = fs::u8path(getDataPath(0, index));
+    if (root.empty()) return "";
+    auto path = index == PI_User ? (root / "../FLEX").lexically_normal() : root / "Data/Patches/Packs/FLEX";
+    return (path / "").make_preferred().u8string();
 }
 
 std::string FLPluginScanner::getPluginPresetPath(const FLPluginEntry& entry, uint8_t index) const {

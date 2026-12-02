@@ -190,6 +190,7 @@ bool FLPluginScanner::initialize(bool loadNative, bool rescan) {
             }
             m_userDataPath = ensureTrailingSlash((std::filesystem::path(documents) / L"Image-Line" / L"FL Studio").u8string());
         }
+        m_flexUsesDirectPackPaths = pathExists(m_flRootPath + "Plugins\\Fruity\\Generators\\FLEX\\engineV2_x64.dll");
         if (!prepareUserData()) return false;
 
         // 4. Add Image-Line Shared DLL directories to the Windows DLL search path and preload shared libraries

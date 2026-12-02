@@ -37,6 +37,14 @@ int main(int argc, char** argv) {
     fprintf(stderr, "Construction succeeded: %s (%d parameters)\n",
             instance.getPluginName().c_str(), instance.getNumParams());
     fflush(stderr);
+    if (instance.getPluginName() == "FLEX") {
+        std::vector<uint8_t> state;
+        if (instance.getNumInternalPresets() == 0 || !instance.savePluginState(state) ||
+            state.empty() || !instance.restorePluginState(state.data(), state.size())) {
+            fprintf(stderr, "ERROR: FLEX did not initialize a native preset and round-trip its state.\n");
+            return 1;
+        }
+    }
 
     constexpr int blockSize = 512;
     constexpr double sampleRate = 48000.0;

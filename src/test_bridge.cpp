@@ -82,6 +82,10 @@ struct FLPluginScannerTestAccess {
     static void setPlugins(std::vector<FLPluginEntry> plugins) {
         FLPluginScanner::getInstance().m_plugins = std::move(plugins);
     }
+
+    static void setFlexUsesDirectPackPaths(bool direct) {
+        FLPluginScanner::getInstance().m_flexUsesDirectPackPaths = direct;
+    }
 };
 
 struct FakePlugin {
@@ -677,6 +681,17 @@ static void testDataPathsAndBanks(const fs::path& directory) {
     const auto factoryPack = fs::u8path(buffer) / "FLEX" / "Packs" / "Factory.flexpack";
     writeFixture(factoryPack);
     CHECK(fs::is_regular_file(fs::u8path(scanner.getFlexDataPath(PI_Factory)) / "Packs" / "Factory.flexpack"));
+
+    // FLEX 2 enumerates the returned directory without appending FLEX/Packs.
+    FLPluginScannerTestAccess::setFlexUsesDirectPackPaths(true);
+    CHECK(manager.getPath(FLData_SharedPacks, PI_User, buffer));
+    const auto userPack = fs::u8path(scanner.getFlexDataPath(PI_User)) / "Packs" / "User.flexpack";
+    writeFixture(userPack);
+    CHECK(fs::is_regular_file(fs::u8path(buffer) / userPack.filename()));
+    CHECK(manager.getPath(FLData_SharedPacks, PI_Factory, buffer));
+    CHECK(fs::is_regular_file(fs::u8path(buffer) / factoryPack.filename()));
+    FLPluginScannerTestAccess::setFlexUsesDirectPackPaths(false);
+
     CHECK(!manager.getPath(9999, PI_User, buffer) && !*buffer);
 #ifdef __APPLE__
     CHECK(manager.getPath(FLData_AudioScripts, PI_User, buffer));

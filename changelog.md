@@ -2,6 +2,10 @@
 
 The first version heading below is the version used when compiling FloopHole.
 
+## Unreleased
+
+- Fix FLEX 2 preset discovery and playback with FL Studio 2026.2 on Windows.
+
 ## [1.2.0]
 
 - Load and save plugin presets from the main toolbar.
