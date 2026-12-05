@@ -544,6 +544,17 @@ static void hostedScrollWheel(NSView* view, SEL selector, NSEvent* event) {
     original(view, selector, event);
 }
 
+static void installScrollWheelHandler(NSView* view, NSHashTable* windowReference, NSHashTable<NSView*>* views);
+
+static void hostedScrollSubviewAdded(NSView* view, SEL selector, NSView* child) {
+    auto original = reinterpret_cast<void (*)(id, SEL, NSView*)>(
+        class_getMethodImplementation(class_getSuperclass(object_getClass(view)), selector));
+    original(view, selector, child);
+    NSHashTable* windowReference = objc_getAssociatedObject(view, &scrollWindowKey);
+    NSHashTable<NSView*>* views = objc_getAssociatedObject(view, &scrollViewsKey);
+    if (windowReference && views) installScrollWheelHandler(child, windowReference, views);
+}
+
 static void installScrollWheelHandler(NSView* view, NSHashTable* windowReference, NSHashTable<NSView*>* views) {
     for (NSView* child in view.subviews) installScrollWheelHandler(child, windowReference, views);
     Class nativeClass = NSClassFromString(@"D1NSView");
@@ -562,9 +573,14 @@ static void installScrollWheelHandler(NSView* view, NSHashTable* windowReference
         Method method = class_getInstanceMethod(original, @selector(scrollWheel:));
         class_addMethod(subclass, @selector(scrollWheel:), reinterpret_cast<IMP>(hostedScrollWheel),
                         method_getTypeEncoding(method));
+        // FLEX creates the Store's native scroll views after the editor is attached.
+        Method didAddSubview = class_getInstanceMethod(original, @selector(didAddSubview:));
+        class_addMethod(subclass, @selector(didAddSubview:), reinterpret_cast<IMP>(hostedScrollSubviewAdded),
+                        method_getTypeEncoding(didAddSubview));
         objc_registerClassPair(subclass);
     }
     objc_setAssociatedObject(view, &scrollWindowKey, windowReference, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view, &scrollViewsKey, views, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     object_setClass(view, subclass);
     [views addObject:view];
 }
@@ -1632,6 +1648,7 @@ void FLPluginInstance::detachEditor() {
     for (NSView* view in scrollViews.allObjects) {
         object_setClass(view, class_getSuperclass(object_getClass(view)));
         objc_setAssociatedObject(view, &scrollWindowKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(view, &scrollViewsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     objc_setAssociatedObject((__bridge NSView*)m_parentNSView, &scrollViewsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     NSHashTable<NSView*>* views = objc_getAssociatedObject((__bridge NSView*)m_parentNSView, &fileDropViewsKey);

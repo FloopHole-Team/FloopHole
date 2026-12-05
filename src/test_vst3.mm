@@ -1462,8 +1462,9 @@ static void checkScrollViewClasses(NSView* view, bool installed) {
 
 static void scrollNativeEditor(NSWindow* window, NSView* editor, int32_t delta, bool precise,
                                CGScrollPhase phase = CGScrollPhase{},
-                               CGMomentumScrollPhase momentum = kCGMomentumScrollPhaseNone, bool nativeOnly = false) {
-    const NSPoint local = NSMakePoint(editor.bounds.size.width - 130, 240);
+                               CGMomentumScrollPhase momentum = kCGMomentumScrollPhaseNone, bool nativeOnly = false,
+                               NSPoint local = NSMakePoint(-1, 240)) {
+    if (local.x < 0) local.x = editor.bounds.size.width - 130;
     const NSPoint location = [editor convertPoint:local toView:nil];
     NSPoint screen = [window convertPointToScreen:location];
     screen.y = NSMaxY(NSScreen.screens.firstObject.frame) - screen.y;
@@ -1501,7 +1502,47 @@ static void scrollNativeEditor(NSWindow* window, NSView* editor, int32_t delta, 
     CGWarpMouseCursorPosition(CGPointMake(savedCursor.x, NSMaxY(NSScreen.screens.firstObject.frame) - savedCursor.y));
 }
 
-static void verifyFlexScrolling(const char* screenshot) {
+static void verifyFlexStoreWheel(NSWindow* window, NSView* editor) {
+    const NSPoint storeList = NSMakePoint(400, 240);
+    const NSPoint hitPoint = [editor convertPoint:storeList toView:editor.superview];
+    NSView* previousTarget = [editor hitTest:hitPoint];
+    clickNativeEditor(nullptr, window, editor, NSMakePoint(310, 23));
+    NSView* storeTarget = [editor hitTest:hitPoint];
+    CHECK(storeTarget && storeTarget != previousTarget && [storeTarget isDescendantOf:editor]);
+
+    id wrapper = nil;
+    SEL savedView = NSSelectorFromString(@"savedContentView");
+    SEL sendMouse = NSSelectorFromString(@"sendMouseEvent:");
+    for (NSWindow* candidate in NSApp.windows) {
+        if ([candidate.delegate respondsToSelector:sendMouse] && [candidate respondsToSelector:savedView] &&
+            [candidate valueForKey:@"savedContentView"] == editor) {
+            wrapper = candidate.delegate;
+            break;
+        }
+    }
+    CHECK(wrapper);
+    Method method = class_getInstanceMethod(object_getClass(wrapper), sendMouse);
+    auto original = reinterpret_cast<BOOL (*)(id, SEL, NSEvent*)>(method_getImplementation(method));
+    __block int wheel = 0;
+    __block int trackpad = 0;
+    IMP probe = imp_implementationWithBlock(^BOOL(id receiver, NSEvent* event) {
+        if (receiver == wrapper && event.type == NSEventTypeScrollWheel) {
+            if (event.hasPreciseScrollingDeltas) ++trackpad;
+            else ++wheel;
+        }
+        return original(receiver, sendMouse, event);
+    });
+    method_setImplementation(method, probe);
+    scrollNativeEditor(window, editor, -3, false, CGScrollPhase{}, kCGMomentumScrollPhaseNone, false, storeList);
+    scrollNativeEditor(window, editor, 0, true, kCGScrollPhaseBegan, kCGMomentumScrollPhaseNone, false, storeList);
+    scrollNativeEditor(window, editor, -20, true, kCGScrollPhaseChanged, kCGMomentumScrollPhaseNone, false, storeList);
+    scrollNativeEditor(window, editor, 0, true, kCGScrollPhaseEnded, kCGMomentumScrollPhaseNone, false, storeList);
+    method_setImplementation(method, reinterpret_cast<IMP>(original));
+    imp_removeBlock(probe);
+    CHECK(wheel == 1 && trackpad == 3);
+}
+
+static void verifyFlexScrolling(const char* screenshot, bool store = false) {
     void* bundle = dlopen("./build/VST3/FloopHole.vst3/Contents/MacOS/FloopHole", RTLD_NOW);
     CHECK(bundle);
     auto entry = reinterpret_cast<BundleEntryFn>(dlsym(bundle, "bundleEntry"));
@@ -1547,6 +1588,13 @@ static void verifyFlexScrolling(const char* screenshot) {
             NSView* editor = findNativeEditor(host);
             CHECK(editor && editor.isFlipped);
             checkScrollViewClasses(editor, true);
+            if (store) {
+                verifyFlexStoreWheel(window, editor);
+                CHECK(view->removed() == kResultOk);
+                checkScrollViewClasses(editor, false);
+                [window close];
+                break;
+            }
             clickNativeEditor(nullptr, window, editor, NSMakePoint(editor.bounds.size.width - 150, 160));
             if (cycle == 0) {
                 for (int i = 0; i < controller->getParameterCount() - 5; ++i)
@@ -1614,7 +1662,8 @@ static void verifyFlexScrolling(const char* screenshot) {
     factory->release();
     CHECK(bundleExit());
     dlclose(bundle);
-    fprintf(stderr, "FLEX wheel, trackpad, bidirectional preset scrolling, knob input, reopening in its fixed class passed\n");
+    fprintf(stderr, "%s\n", store ? "FLEX Store wheel and trackpad routing passed"
+        : "FLEX wheel, trackpad, bidirectional preset scrolling, knob input, reopening in its fixed class passed");
 }
 
 static void verifyHarmorPartAutomation(const char* screenshot) {
@@ -3315,6 +3364,10 @@ int main(int argc, char** argv) {
         }
         if (argc > 1 && strcmp(argv[1], "--flex-scroll") == 0) {
             verifyFlexScrolling(argc > 2 ? argv[2] : nullptr);
+            return 0;
+        }
+        if (argc > 1 && strcmp(argv[1], "--flex-store-scroll") == 0) {
+            verifyFlexScrolling(nullptr, true);
             return 0;
         }
         if (argc > 1 && strcmp(argv[1], "--harmor-parts") == 0) {

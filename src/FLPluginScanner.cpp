@@ -278,7 +278,7 @@ std::string FLPluginScanner::getDataPath(uint32_t id, uint8_t index) const {
                 (id == FLData_GeneratorPlugins ? "Plugins/Fruity/Generators" : "Plugins/Fruity/Effects");
             break;
         case FLData_SharedPacks:
-            // Older FLEX appends FLEX/Packs itself; Windows FLEX 2 expects the full pack path.
+            // Older FLEX appends FLEX/Packs itself; FLEX 2 expects the full pack path.
             path = m_flexUsesDirectPackPaths ? fs::u8path(getFlexDataPath(index)) / "Packs" :
                 user ? (root / "..").lexically_normal() : root / "Data/Patches/Packs";
             break;

@@ -91,6 +91,7 @@ bool FLPluginScanner::initialize(bool loadNative, bool rescan) {
                 m_userDataPath = std::string(documents.UTF8String) + "/Image-Line/FL Studio";
             }
             if (m_userDataPath.back() != '/') m_userDataPath += '/';
+            m_flexUsesDirectPackPaths = pathExists(m_flRootPath + "Plugins/Fruity/Generators/FLEX/flexengineV2.dylib");
             if (!prepareUserData()) return false;
 
             // 2. Preload FL Studio Shared libraries with RTLD_GLOBAL so Fruity plugins resolve dependencies

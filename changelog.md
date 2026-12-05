@@ -5,6 +5,8 @@ The first version heading below is the version used when compiling FloopHole.
 ## Unreleased
 
 - Fix FLEX 2 preset discovery and playback with FL Studio 2026.2 on Windows.
+- Fix FLEX 2 preset discovery and playback with FL Studio 2026.2 on macOS.
+- Fix mouse-wheel and trackpad scrolling in the FLEX 2 Store on macOS.
 
 ## [1.2.0]
 
