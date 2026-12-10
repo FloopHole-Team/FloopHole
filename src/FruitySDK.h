@@ -195,13 +195,6 @@ struct TVoiceParamsOld {
 
 static_assert(sizeof(TVoiceParamsOld) == sizeof(TVoiceParams));
 
-struct TAudioIOInfo {
-    float* Buffer;       // +0x00
-    int32_t ChanIndex;   // +0x08
-    int32_t Flags;       // +0x0C
-    int32_t Reserved[4]; // +0x10 -> Total 32 (0x20) bytes
-};
-
 struct TFPTime {
     double t;
     double t2;

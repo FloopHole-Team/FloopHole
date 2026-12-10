@@ -1018,19 +1018,15 @@ void FLPluginInstance::handleHostKillVoice(intptr_t senderTag, int32_t killHandl
 }
 
 void FLPluginInstance::handleGetInBuffer(intptr_t sender, intptr_t index, void* ioBuf) {
-    auto* info = reinterpret_cast<TAudioIOInfo*>(ioBuf);
-    if (!info) return;
-    info->Buffer = m_inInterleaved.data();
-    info->ChanIndex = 0;
-    info->Flags = 0;
+    if (!ioBuf) return;
+    float* buffer = m_inInterleaved.data();
+    memcpy(ioBuf, &buffer, sizeof(buffer));
 }
 
 void FLPluginInstance::handleGetOutBuffer(intptr_t sender, intptr_t index, void* ioBuf) {
-    auto* info = reinterpret_cast<TAudioIOInfo*>(ioBuf);
-    if (!info) return;
-    info->Buffer = m_outInterleaved.data();
-    info->ChanIndex = 0;
-    info->Flags = 0;
+    if (!ioBuf) return;
+    float* buffer = m_outInterleaved.data();
+    memcpy(ioBuf, &buffer, sizeof(buffer));
 }
 
 void FLPluginInstance::handleLockPlugin() { m_mutex.lock(); }

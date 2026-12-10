@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <chrono>
 #include <filesystem>
@@ -557,6 +558,27 @@ struct FLPluginInstanceTestAccess {
             CHECK(shared == sharedPath);
         }
     }
+
+#ifdef _WIN32
+    static void testBufferCallbacks(FLPluginInstance& instance) {
+        using GetBuffer = void (*)(void*, intptr_t, intptr_t, void*);
+        auto* host = &instance.m_cppHost;
+        auto** vtable = static_cast<void**>(host->vmtPtr);
+        const auto check = [&](int slot, float* expected) {
+            alignas(float*) uint8_t storage[sizeof(float*) + 3 * sizeof(uint32_t)]{};
+            auto* record = storage + sizeof(uint32_t);
+            auto* metadata = record + sizeof(float*);
+            std::fill_n(metadata, 2 * sizeof(uint32_t), 0xA5);
+            reinterpret_cast<GetBuffer>(vtable[slot])(host, 1, 0, record);
+            float* buffer = nullptr;
+            std::memcpy(&buffer, record, sizeof(buffer));
+            CHECK(buffer == expected);
+            CHECK(std::all_of(metadata, storage + sizeof(storage), [](uint8_t byte) { return byte == 0xA5; }));
+        };
+        check(36, instance.m_inInterleaved.data());
+        check(37, instance.m_outInterleaved.data());
+    }
+#endif
 
     static void setName(FLPluginInstance& instance, const std::string& name) { instance.m_pluginName = name; }
 
@@ -1462,6 +1484,9 @@ int main() {
     flbr::testLegacyVoices(instance, fake);
     flbr::FLPluginInstanceTestAccess::testReleaseCallback(instance, fake);
     flbr::FLPluginInstanceTestAccess::testMixCallbacks(instance);
+#ifdef _WIN32
+    flbr::FLPluginInstanceTestAccess::testBufferCallbacks(instance);
+#endif
     flbr::testGain(instance);
     flbr::testEffectMix(instance, fake);
     flbr::FLPluginInstanceTestAccess::testUtilityRole(instance);
