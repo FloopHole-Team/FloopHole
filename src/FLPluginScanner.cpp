@@ -178,12 +178,11 @@ bool FLPresetEntry::isDefault() const {
 bool FLPluginScanner::isPluginExcluded(const std::string& name) {
     static const std::set<std::string> excluded = {
         "Fruity Wrapper", "Patcher", "ReWired", "MIDI Out", "Dashboard", "Control Surface",
-        "Fruity Video Player", "FL Studio Mobile", "FL Studio Mobile Rack", "FL Studio Mobile Rack FX",
+        "FL Studio Mobile", "FL Studio Mobile Rack", "FL Studio Mobile Rack FX",
         "Fruity Send", "Fruity Envelope Controller", "Fruity Keyboard Controller",
         "Fruity Voltage Controller", "Fruity Formula Controller", "Fruity Peak Controller",
         "Fruity X-Y Controller", "Fruity X-Y-Z Controller", "VFX Color Mapper", "VFX Envelope",
-        "VFX Key Mapper", "VFX Keyboard Splitter", "VFX Level Scaler", "VFX Script", "VFX Sequencer",
-        "Fruity Granulizer", "Fruity Slicer", "Wave Traveller"
+        "VFX Key Mapper", "VFX Keyboard Splitter", "VFX Level Scaler", "VFX Script", "VFX Sequencer"
     };
     return excluded.count(name) != 0;
 }

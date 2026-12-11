@@ -2,6 +2,11 @@
 
 The first version heading below is the version used when compiling FloopHole.
 
+## [Unreleased]
+
+- Enabled Fruity Granulizer, Fruity Video Player, Fruity Slicer and Wave Traveller.
+- Fixed SimSynth playback crashing.
+
 ## [1.2.1]
 
 - Fix FLEX 2 preset discovery and playback with FL Studio 2026.2 on Windows.

@@ -513,6 +513,13 @@ struct FLPluginInstanceTestAccess {
         CHECK(fake.sampleHandle == 0 && fake.customShape[0] == 0);
         instance.m_pluginFlags = FPF_GetChanSample;
         CHECK(instance.loadChannelSample(path) && fake.sampleHandle && !fake.customShape);
+        FLSampleInfo channelSample{};
+        channelSample.size = sizeof(channelSample);
+        channelSample.channels = channelSample.format = -1;
+        instance.handleGetSampleInfo(fake.sampleHandle, &channelSample);
+        CHECK(channelSample.channels == 2 && channelSample.format == 1 && channelSample.length == 8);
+        const auto* stereo = static_cast<const float*>(channelSample.data);
+        CHECK(stereo && std::abs(stereo[0] - 0.5f) < 1e-6 && std::abs(stereo[1] + 0.25f) < 1e-6);
         instance.clearChannelSample();
         instance.m_pluginFlags = FPF_NewVoiceParams;
         CHECK(!instance.loadChannelSample(path));

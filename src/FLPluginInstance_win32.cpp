@@ -820,8 +820,9 @@ bool FLPluginInstance::attachEditorToNSView(void* parentHwnd, int& outWidth, int
     if (!hEditor || !IsWindow(hEditor)) {
         hEditor = GetWindow(hParent, GW_CHILD);
     }
-    if ((m_pluginName == "Newtone" || m_pluginName == "Edison" || m_pluginName == "Newtime") &&
-        !audioFileDrag::enable(hEditor)) {
+    const bool legacySlicer = m_pluginName == "Fruity Slicer";
+    if ((legacySlicer || m_pluginName == "Newtone" || m_pluginName == "Edison" || m_pluginName == "Newtime") &&
+        !(legacySlicer ? audioFileDrag::enableSlicer(hEditor) : audioFileDrag::enable(hEditor))) {
         fprintf(stderr, "FloopHole: cannot enable %s file drag export: unsupported native editor metadata\n",
                 m_pluginName.c_str());
         if (onHintChanged) onHintChanged(m_pluginName +

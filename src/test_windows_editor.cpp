@@ -359,6 +359,44 @@ static void testAudioFileDrag() {
     CHECK(SetPropW(window, L"ControlOfsInvalid", reinterpret_cast<HANDLE>(1)));
     CHECK(!audioFileDrag::enable(window));
     CHECK(RemovePropW(window, L"ControlOfsInvalid") == reinterpret_cast<HANDLE>(1));
+
+    Component slicerForm, scope, menu, resources;
+    Class slicerClass, scopeClass, menuClass, resourceClass;
+#pragma pack(push, 1)
+    struct {
+        uint16_t count = 1;
+        uintptr_t classes = 0;
+        uint32_t offset = offsetof(Component, drag);
+        uint16_t type = 0;
+        uint8_t length = 10;
+        char name[11] = "SliceScope";
+    } slicerFields;
+    struct {
+        uint16_t count = 1, selector = 0xFFD7;
+        uintptr_t method = reinterpret_cast<uintptr_t>(+[](void* self) {
+            return static_cast<Component*>(self)->drag;
+        });
+    } scopeMethods;
+#pragma pack(pop)
+    slicerClass.set(-160, reinterpret_cast<uintptr_t>(&slicerFields));
+    scopeClass.set(-136, reinterpret_cast<uintptr_t>("\x08TControl"));
+    scopeClass.set(-144, reinterpret_cast<uintptr_t>(&scopeMethods));
+    menuClass.set(-136, reinterpret_cast<uintptr_t>("\x05TMenu"));
+    resourceClass.set(-136, reinterpret_cast<uintptr_t>("\x0fTSynthResModule"));
+    resourceClass.set(-160, reinterpret_cast<uintptr_t>(&fields));
+    slicerForm.vmt = slicerClass.vmt();
+    slicerForm.drag = reinterpret_cast<uintptr_t>(&scope);
+    scope.vmt = scopeClass.vmt();
+    scope.drag = reinterpret_cast<uintptr_t>(&menu);
+    menu.vmt = menuClass.vmt();
+    resources.vmt = resourceClass.vmt();
+    resources.drag = reinterpret_cast<uintptr_t>(&source);
+    source.enabled = 0;
+    CHECK(SetPropW(window, L"ControlOfsSlicer", &slicerForm));
+    CHECK(!audioFileDrag::enableSlicer(window) && source.enabled == 0);
+    menu.owner = reinterpret_cast<uintptr_t>(&resources);
+    CHECK(!audioFileDrag::enable(window) && source.enabled == 0);
+    CHECK(audioFileDrag::enableSlicer(window) && source.enabled == 1 && source.untouched == 42);
     CHECK(DestroyWindow(window));
 }
 

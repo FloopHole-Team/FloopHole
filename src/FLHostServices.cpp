@@ -189,17 +189,27 @@ bool FLPluginInstance::loadChannelSample(const std::string& path) {
         fprintf(stderr, "FloopHole: %s does not accept a parent-channel sample\n", m_pluginName.c_str());
         return false;
     }
-    char fileName[256]{};
-    if (path.size() >= sizeof(fileName)) {
-        fprintf(stderr, "FloopHole: channel sample filename exceeds the SDK buffer\n");
-        return false;
-    }
-    memcpy(fileName, path.c_str(), path.size() + 1);
-    intptr_t handle = 0;
     const auto generation = m_pluginGeneration;
-    FLWaveFormat format{3, 1, static_cast<uint32_t>(m_sampleRate), 0, 4, 32, 0};
+    const uint16_t channels = m_pluginFlags & FPF_GetChanSample ? 2 : 1;
+    FLWaveFormat format{3, channels, static_cast<uint32_t>(m_sampleRate), 0,
+                        static_cast<uint16_t>(channels * sizeof(float)), 32, 0};
     lock.unlock();
-    if (!handleLoadSample(handle, fileName, &format, path.empty() ? FHLS_ShowDialog : 0)) return false;
+    const bool fromPicker = path.empty();
+    std::string selectedPath = path;
+    if (fromPicker && !selectSampleFile(selectedPath)) return false;
+    const auto reportLoadFailure = [&] {
+        if (fromPicker && onHintChanged)
+            onHintChanged("Could not load audio sample. Check the file or try a PCM WAV file.");
+        return false;
+    };
+    char fileName[256]{};
+    if (selectedPath.size() >= sizeof(fileName)) {
+        fprintf(stderr, "FloopHole: channel sample filename exceeds the SDK buffer\n");
+        return reportLoadFailure();
+    }
+    memcpy(fileName, selectedPath.c_str(), selectedPath.size() + 1);
+    intptr_t handle = 0;
+    if (!handleLoadSample(handle, fileName, &format, 0)) return reportLoadFailure();
     lock.lock();
     if (!m_plug || m_pluginGeneration != generation) {
         handleCloseSample(handle);
