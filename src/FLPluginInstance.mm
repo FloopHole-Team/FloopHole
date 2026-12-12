@@ -1853,6 +1853,8 @@ intptr_t FLPluginInstance::handleHostDispatcher(intptr_t sender, intptr_t id, in
             return 1;
         case FHD_GetPathManager:
             return (intptr_t)&gSharedPathMgr;
+        case FHD_GetRegUserName:
+            return handleGetRegUserName(value);
         case FHD_EditorResized:
             // The editor timer polls its size; do not re-enter the plugin's Idle callback here.
             return 1;

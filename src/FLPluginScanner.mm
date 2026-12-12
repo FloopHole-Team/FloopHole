@@ -14,6 +14,65 @@ static bool pathExists(const std::string& p) {
     return stat(p.c_str(), &st) == 0;
 }
 
+static std::string queryRegisteredUserName(void* winBridge) {
+    if (!winBridge) return {};
+    using RegOpenKeyExWFn = int32_t (*)(uintptr_t, const char16_t*, uint32_t, uint32_t, uintptr_t*);
+    using RegQueryValueExWFn = int32_t (*)(uintptr_t, const char16_t*, void*, uint32_t*, void*, uint32_t*);
+    using RegCloseKeyFn = int32_t (*)(uintptr_t);
+
+    const auto regOpenKeyExW = reinterpret_cast<RegOpenKeyExWFn>(dlsym(winBridge, "RegOpenKeyExW"));
+    const auto regQueryValueExW = reinterpret_cast<RegQueryValueExWFn>(dlsym(winBridge, "RegQueryValueExW"));
+    const auto regCloseKey = reinterpret_cast<RegCloseKeyFn>(dlsym(winBridge, "RegCloseKey"));
+    if (!regOpenKeyExW || !regQueryValueExW || !regCloseKey) return {};
+
+    // libwinbridge maps HKEY_CURRENT_USER to root index 2 in ~/Library/Preferences/Image-Line/reg.xml.
+    constexpr uintptr_t kCurrentUserRoot = 2;
+    constexpr uint32_t kKeyRead = 0x20019;
+    constexpr uint32_t kRegSz = 1;
+    constexpr uint32_t kRegExpandSz = 2;
+
+    const auto queryString = [&](uintptr_t key, const char16_t* valueName) -> std::string {
+        uint32_t type = 0;
+        uint32_t byteCount = 0;
+        if (regQueryValueExW(key, valueName, nullptr, &type, nullptr, &byteCount) != 0) return {};
+        if ((type != kRegSz && type != kRegExpandSz) ||
+            byteCount < sizeof(char16_t) || byteCount > 4096 || (byteCount % sizeof(char16_t)) != 0)
+            return {};
+        std::vector<char16_t> utf16(byteCount / sizeof(char16_t));
+        if (regQueryValueExW(key, valueName, nullptr, &type, utf16.data(), &byteCount) != 0) return {};
+        const size_t units = byteCount / sizeof(char16_t);
+        const size_t length = static_cast<size_t>(
+            std::find(utf16.begin(), utf16.begin() + units, u'\0') - utf16.begin());
+        if (length == 0) return {};
+        NSString* decoded = [[NSString alloc] initWithBytes:utf16.data()
+                                                     length:length * sizeof(char16_t)
+                                                   encoding:NSUTF16LittleEndianStringEncoding];
+        return decoded && decoded.UTF8String ? std::string(decoded.UTF8String) : std::string();
+    };
+
+    const auto hasLicenseSubkey = [&](const char16_t* subKey, const char16_t* valueName) {
+        uintptr_t key = 0;
+        if (regOpenKeyExW(kCurrentUserRoot, subKey, 0, kKeyRead, &key) != 0) return false;
+        const bool present = !queryString(key, valueName).empty();
+        regCloseKey(key);
+        return present;
+    };
+
+    if (!hasLicenseSubkey(u"Software\\Image-Line\\Registrations\\FL Data", u"ILRegKey") &&
+        !hasLicenseSubkey(u"Software\\Image-Line\\Registrations\\Token", u"ILRegKey") &&
+        !pathExists("/Library/Preferences/Image-Line/FLRegKey.reg")) {
+        return {};
+    }
+
+    uintptr_t regKey = 0;
+    if (regOpenKeyExW(kCurrentUserRoot, u"Software\\Image-Line\\Registrations", 0, kKeyRead, &regKey) != 0)
+        return {};
+    std::string user = queryString(regKey, u"FL Studio user name");
+    if (user.empty()) user = queryString(regKey, u"FL Studio license plate");
+    regCloseKey(regKey);
+    return user;
+}
+
 FLPluginScanner& FLPluginScanner::getInstance() {
     static FLPluginScanner s_instance;
     return s_instance;
@@ -116,12 +175,15 @@ bool FLPluginScanner::initialize(bool loadNative, bool rescan) {
                 "libmp3lame_x64.dylib",
                 nullptr
             };
+            void* winBridge = nullptr;
             for (int i = 0; preloadLibs[i]; ++i) {
                 std::string libPath = sharedDir + preloadLibs[i];
                 if (pathExists(libPath)) {
-                    dlopen(libPath.c_str(), RTLD_NOW | RTLD_GLOBAL);
+                    void* handle = dlopen(libPath.c_str(), RTLD_NOW | RTLD_GLOBAL);
+                    if (i == 0) winBridge = handle;
                 }
             }
+            m_registeredUserName = queryRegisteredUserName(winBridge);
             m_initialized = true;
         }
 

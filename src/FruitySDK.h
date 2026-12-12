@@ -87,6 +87,7 @@ constexpr intptr_t FHD_GetIdleTime      = 48;
 constexpr intptr_t FHD_UpdateStealKBFocus = 67;
 constexpr intptr_t FHD_GetPathManager   = 71; // 0x47 -> returns IPathManager**
 constexpr intptr_t FHD_GetSharedData    = 86; // 0x56
+constexpr intptr_t FHD_GetRegUserName   = 92; // 0x5c -> writes NUL-terminated UTF-8 user name into char* Value
 
 constexpr intptr_t GP_ProgPath = 0;
 constexpr intptr_t GP_ProjDataPath = 1;

@@ -42,6 +42,7 @@ public:
     const std::string& getFLRootPath() const { return m_flRootPath; }
     const std::string& getFLSharedPath() const { return m_flSharedPath; }
     const std::string& getUserDataPath() const { return m_userDataPath; }
+    const std::string& getRegisteredUserName() const { return m_registeredUserName; }
     std::vector<FLPluginEntry> getPlugins() const;
     std::vector<FLPluginEntry> getDiscoverySnapshot() const;
     static std::string moduleIdentifier(const std::string& modulePath);
@@ -79,6 +80,7 @@ private:
     std::string m_flRootPath;
     std::string m_flSharedPath;
     std::string m_userDataPath;
+    std::string m_registeredUserName;
     std::vector<FLPluginEntry> m_plugins;
 };
 

@@ -87,6 +87,10 @@ struct FLPluginScannerTestAccess {
     static void setFlexUsesDirectPackPaths(bool direct) {
         FLPluginScanner::getInstance().m_flexUsesDirectPackPaths = direct;
     }
+
+    static void setRegisteredUserName(std::string user) {
+        FLPluginScanner::getInstance().m_registeredUserName = std::move(user);
+    }
 };
 
 struct FakePlugin {
@@ -870,7 +874,22 @@ static void testNativeFilesAndPacks(FLPluginInstance& instance, FakePlugin& fake
     FLPluginInstanceTestAccess::setName(instance, "Toxic Biohazard");
     const auto preset = (directory / "fixtures" / "Test.tbio").u8string();
     writeFixture(fs::u8path(preset));
-    CHECK(FHD_LocateDataFile == 14 && FPD_LoadFile == 18 && FHD_CallDownloader == 31);
+    CHECK(FHD_LocateDataFile == 14 && FPD_LoadFile == 18 && FHD_CallDownloader == 31 && FHD_GetRegUserName == 92);
+    CHECK(instance.handleHostDispatcher(1, FHD_GetRegUserName, 0, 0) == 0);
+    char regUser[256];
+    memset(regUser, 'X', sizeof(regUser));
+    FLPluginScannerTestAccess::setRegisteredUserName({});
+    CHECK(instance.handleHostDispatcher(1, FHD_GetRegUserName, 0, reinterpret_cast<intptr_t>(regUser)) == 0);
+    CHECK(regUser[0] == '\0');
+    FLPluginScannerTestAccess::setRegisteredUserName("Licensed Owner");
+    CHECK(instance.handleHostDispatcher(1, FHD_GetRegUserName, 0, reinterpret_cast<intptr_t>(regUser)) == 0);
+    CHECK(std::string(regUser) == "Licensed Owner");
+    std::string longUtf8(254, 'a');
+    longUtf8 += "\xC3\xA9"; // 2-byte UTF-8 character straddling the 255-byte limit
+    FLPluginScannerTestAccess::setRegisteredUserName(longUtf8);
+    CHECK(instance.handleHostDispatcher(1, FHD_GetRegUserName, 0, reinterpret_cast<intptr_t>(regUser)) == 0);
+    CHECK(std::string(regUser) == std::string(254, 'a'));
+    FLPluginScannerTestAccess::setRegisteredUserName({});
     CHECK(preset == reinterpret_cast<const char*>(instance.handleHostDispatcher(
         1, FHD_LocateDataFile, 0, reinterpret_cast<intptr_t>(preset.c_str()))));
     CHECK(preset == reinterpret_cast<const char*>(instance.handleHostDispatcher(

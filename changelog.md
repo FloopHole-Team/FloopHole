@@ -2,8 +2,9 @@
 
 The first version heading below is the version used when compiling FloopHole.
 
-## [Unreleased]
+## [1.3.0]
 
+- Fix FLEX pack discovery and Store downloads for packs included with a licensed FL Studio installation.
 - Enabled Fruity Granulizer, Fruity Slicer, Fruity Video Player and Wave Traveller.
 - Fixed SimSynth playback crashing.
 

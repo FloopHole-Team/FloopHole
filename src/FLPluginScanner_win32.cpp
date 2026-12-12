@@ -12,6 +12,8 @@
 #include "FLPluginScanner.h"
 #include <sys/stat.h>
 #include <algorithm>
+#include <climits>
+#include <cwchar>
 #include <set>
 #include <string>
 #include <vector>
@@ -71,6 +73,88 @@ static std::string ensureTrailingSlash(std::string p) {
         p.push_back('\\');
     }
     return p;
+}
+
+static std::string wideToUtf8(const wchar_t* wide, size_t length) {
+    if (!wide || length == 0 || length > static_cast<size_t>(INT_MAX)) return {};
+    const int size = WideCharToMultiByte(CP_UTF8, 0, wide, static_cast<int>(length), nullptr, 0, nullptr, nullptr);
+    if (size <= 0) return {};
+    std::string utf8(static_cast<size_t>(size), '\0');
+    if (WideCharToMultiByte(CP_UTF8, 0, wide, static_cast<int>(length), utf8.data(), size, nullptr, nullptr) != size)
+        return {};
+    return utf8;
+}
+
+static std::string queryRegistryStringValue(HKEY key, const wchar_t* valueName) {
+    DWORD type = 0;
+    DWORD byteCount = 0;
+    if (RegQueryValueExW(key, valueName, nullptr, &type, nullptr, &byteCount) != ERROR_SUCCESS) return {};
+    if ((type != REG_SZ && type != REG_EXPAND_SZ) ||
+        byteCount < sizeof(wchar_t) || byteCount > 4096 || (byteCount % sizeof(wchar_t)) != 0)
+        return {};
+    std::vector<wchar_t> buffer(byteCount / sizeof(wchar_t));
+    if (RegQueryValueExW(key, valueName, nullptr, &type, reinterpret_cast<LPBYTE>(buffer.data()), &byteCount) != ERROR_SUCCESS)
+        return {};
+    const size_t units = byteCount / sizeof(wchar_t);
+    const size_t length = static_cast<size_t>(
+        std::find(buffer.begin(), buffer.begin() + units, L'\0') - buffer.begin());
+    return wideToUtf8(buffer.data(), length);
+}
+
+static bool hasNonEmptyRegKeyValue(HKEY key, const wchar_t* valueName) {
+    DWORD type = 0;
+    DWORD byteCount = 0;
+    if (RegQueryValueExW(key, valueName, nullptr, &type, nullptr, &byteCount) != ERROR_SUCCESS) return false;
+    if (type == REG_SZ || type == REG_EXPAND_SZ) return !queryRegistryStringValue(key, valueName).empty();
+    return type == REG_BINARY && byteCount > 0;
+}
+
+static std::string queryRegisteredUserName() {
+    bool licensed = false;
+    for (HKEY hive : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
+        for (REGSAM view : {KEY_WOW64_64KEY, KEY_WOW64_32KEY}) {
+            HKEY registrations = nullptr;
+            if (RegOpenKeyExW(hive, L"Software\\Image-Line\\Registrations", 0, KEY_READ | view, &registrations) != ERROR_SUCCESS)
+                continue;
+            for (const wchar_t* subName : {L"FL Data", L"Token"}) {
+                HKEY subKey = nullptr;
+                if (RegOpenKeyExW(registrations, subName, 0, KEY_READ | view, &subKey) == ERROR_SUCCESS) {
+                    if (hasNonEmptyRegKeyValue(subKey, L"ILRegKey")) licensed = true;
+                    RegCloseKey(subKey);
+                }
+            }
+            for (DWORD i = 0; !licensed; ++i) {
+                wchar_t subName[256]{};
+                DWORD length = static_cast<DWORD>(sizeof(subName) / sizeof(subName[0]));
+                const LSTATUS status = RegEnumKeyExW(registrations, i, subName, &length, nullptr, nullptr, nullptr, nullptr);
+                if (status != ERROR_SUCCESS) break;
+                if (_wcsnicmp(subName, L"FL Studio", 9) != 0) continue;
+                HKEY subKey = nullptr;
+                if (RegOpenKeyExW(registrations, subName, 0, KEY_READ | view, &subKey) == ERROR_SUCCESS) {
+                    if (hasNonEmptyRegKeyValue(subKey, L"ILRegKey")) licensed = true;
+                    RegCloseKey(subKey);
+                }
+            }
+            RegCloseKey(registrations);
+            if (licensed) break;
+        }
+        if (licensed) break;
+    }
+    if (!licensed) return {};
+
+    for (const wchar_t* field : {L"FL Studio user name", L"FL Studio license plate"}) {
+        for (HKEY hive : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
+            for (REGSAM view : {KEY_WOW64_64KEY, KEY_WOW64_32KEY}) {
+                HKEY registrations = nullptr;
+                if (RegOpenKeyExW(hive, L"Software\\Image-Line\\Registrations", 0, KEY_READ | view, &registrations) != ERROR_SUCCESS)
+                    continue;
+                std::string value = queryRegistryStringValue(registrations, field);
+                RegCloseKey(registrations);
+                if (!value.empty()) return value;
+            }
+        }
+    }
+    return {};
 }
 
 FLPluginScanner& FLPluginScanner::getInstance() {
@@ -244,6 +328,7 @@ bool FLPluginScanner::initialize(bool loadNative, bool rescan) {
                 }
             }
         }
+        m_registeredUserName = queryRegisteredUserName();
         m_initialized = true;
     }
 

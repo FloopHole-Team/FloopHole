@@ -265,6 +265,7 @@ private:
     double nativeParamToNormalized(int index, int32_t value);
     intptr_t handlePreviewNote(intptr_t id, intptr_t index, intptr_t value);
     intptr_t handleGetPath(intptr_t index);
+    intptr_t handleGetRegUserName(intptr_t value);
     intptr_t handleLocateDataFile(intptr_t value);
     intptr_t handlePackDataFile(intptr_t value);
 

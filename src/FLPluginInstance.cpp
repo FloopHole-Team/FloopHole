@@ -482,6 +482,20 @@ intptr_t FLPluginInstance::handleGetPath(intptr_t index) {
     }
 }
 
+intptr_t FLPluginInstance::handleGetRegUserName(intptr_t value) {
+    if (!value) return 0;
+    char* buffer = reinterpret_cast<char*>(value);
+    const auto& user = FLPluginScanner::getInstance().getRegisteredUserName();
+    size_t length = std::min<size_t>(user.size(), 255);
+    if (length < user.size()) {
+        while (length > 0 && (static_cast<unsigned char>(user[length]) & 0xC0) == 0x80)
+            --length;
+    }
+    memcpy(buffer, user.data(), length);
+    buffer[length] = '\0';
+    return 0;
+}
+
 bool FLPluginInstance::loadInternalPreset(int presetIndex) {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (!m_plug || !m_fnDispatcher || presetIndex < 0 || presetIndex >= getNumInternalPresets()) {
