@@ -3633,12 +3633,14 @@ int main(int argc, char** argv) {
                 flbr::FLPluginInstanceTestAccess::loadFile(instance, argv[4], argc > 6 ? atoi(argv[6]) : 0);
             const bool sampler = !headless &&
                 (strcmp(argv[3], "DirectWave") == 0 || strcmp(argv[3], "FL Keys") == 0);
+            const bool video = strcmp(argv[3], "Fruity Video Player") == 0;
             if (sampler || std::getenv("FLBR_TRACE_HOST")) {
                 const float initialPeak = renderProbe("before restore");
                 if (argc > 5) CHECK(initialPeak > strtod(argv[5], nullptr));
             }
             std::vector<uint8_t> state;
             CHECK(instance.savePluginState(state));
+            if (video) CHECK(!state.empty());
             if (!state.empty()) CHECK(instance.restorePluginState(state.data(), state.size()));
             fprintf(stderr, "Probe state round trip %zu bytes\n", state.size());
             const float peak = renderProbe("after restore");
@@ -3655,6 +3657,16 @@ int main(int argc, char** argv) {
                 CHECK(instance.restorePluginState(state.data(), state.size()));
                 CHECK(instance.attachEditorToNSView((__bridge void*)window.contentView, width, height));
                 CHECK(renderProbe("fresh instance") > strtod(argv[5], nullptr));
+                instance.detachEditor();
+            }
+            if (video) {
+                instance.unloadPlugin();
+                CHECK(instance.loadPlugin(index));
+                CHECK(instance.restorePluginState(state.data(), state.size()));
+                if (!headless)
+                    CHECK(instance.attachEditorToNSView((__bridge void*)window.contentView, width, height));
+                const float restoredPeak = renderProbe("fresh Video Player instance");
+                if (argc > 5) CHECK(restoredPeak > strtod(argv[5], nullptr));
                 instance.detachEditor();
             }
             [window close];

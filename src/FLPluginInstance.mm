@@ -4,6 +4,7 @@
 #include "FLPluginInstance.h"
 #include "FLPathManager.h"
 #include <dlfcn.h>
+#include <mach-o/loader.h>
 #include <stdio.h>
 #include <cmath>
 #include <algorithm>
@@ -402,6 +403,71 @@ struct MacVCLAppInputState {
     int32_t dragging;
     void* hintControl;
 };
+
+static void* initializeVideoPlayerScreen(void* entryPoint) {
+    // The player creates both objects but does not link its TScreen into the
+    // MacVCL application when bridged. These data offsets are private to the
+    // two verified slices; never use them on another build of the player.
+#if defined(__arm64__)
+    constexpr uint8_t supportedUuid[] = {
+        0x54, 0x41, 0x74, 0xa7, 0x32, 0x3b, 0x3e, 0xf8, 0xb7, 0xaf, 0xaa, 0x3a, 0x87, 0xec, 0x11, 0x0f
+    };
+    constexpr size_t applicationOffset = 0x2c3378;
+#elif defined(__x86_64__)
+    constexpr uint8_t supportedUuid[] = {
+        0x30, 0x92, 0xc2, 0x84, 0x95, 0x99, 0x30, 0xa7, 0x82, 0x5c, 0x93, 0x6f, 0x45, 0xab, 0x8b, 0x10
+    };
+    constexpr size_t applicationOffset = 0x2ae7c8;
+#endif
+    Dl_info image{};
+    if (!dladdr(entryPoint, &image) || !image.dli_fbase) return nullptr;
+    auto* header = static_cast<const mach_header_64*>(image.dli_fbase);
+    if (header->magic != MH_MAGIC_64) return nullptr;
+    auto* command = reinterpret_cast<const uint8_t*>(header + 1);
+    size_t remaining = header->sizeofcmds;
+    bool supported = false;
+    for (uint32_t i = 0; i < header->ncmds && remaining >= sizeof(load_command); ++i) {
+        auto* load = reinterpret_cast<const load_command*>(command);
+        if (load->cmdsize < sizeof(load_command) || load->cmdsize > remaining) return nullptr;
+        if (load->cmd == LC_UUID && load->cmdsize == sizeof(uuid_command)) {
+            auto* uuid = reinterpret_cast<const uuid_command*>(load);
+            supported = memcmp(uuid->uuid, supportedUuid, sizeof(supportedUuid)) == 0;
+            break;
+        }
+
+        command += load->cmdsize;
+        remaining -= load->cmdsize;
+    }
+    if (!supported) return nullptr;
+
+    using GetAppState = MacVCLAppInputState* (*)(void*);
+    auto getAppState = reinterpret_cast<GetAppState>(dlsym(RTLD_DEFAULT, "MVApplicationGetGlobalState"));
+    if (!getAppState) return nullptr;
+    auto* base = reinterpret_cast<const uint8_t*>(header);
+    auto* application = *reinterpret_cast<const uint8_t* const*>(base + applicationOffset);
+    auto* screen = *reinterpret_cast<void* const*>(base + applicationOffset - sizeof(void*));
+    if (!application || !screen) return nullptr;
+    constexpr size_t appHandleOffset = 0xa8;
+    auto* handle = *reinterpret_cast<void* const*>(application + appHandleOffset);
+    auto* state = handle ? getAppState(handle) : nullptr;
+    if (!state) return nullptr;
+    static std::mutex screenMutex;
+    std::lock_guard<std::mutex> lock(screenMutex);
+    if (!state->screen) state->screen = screen;
+    return state->screen == screen ? screen : nullptr;
+}
+
+static void clearVideoPlayerFocus(void* screen, void* plugin) {
+    // The native player can leave its separate playback window marked active
+    // after destruction. Do not clear focus belonging to another instance.
+    auto objectAt = [](const void* object, size_t offset) -> void* {
+        return object ? *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(object) + offset) : nullptr;
+    };
+    auto* playbackWindow = objectAt(objectAt(plugin, 0xc8), 0x860);
+    if (!playbackWindow) return;
+    auto& activeWindow = *reinterpret_cast<void**>(static_cast<uint8_t*>(screen) + 0x60);
+    if (activeWindow == playbackWindow) activeWindow = nullptr;
+}
 
 static bool isNativeQuickButton(void* control) {
     if (!control) return false;
@@ -874,6 +940,10 @@ void FLPluginInstance::unloadPlugin() {
     // Clear cached function pointers before destroying instance
     auto destroyFn = m_fnDestroyObject;
     void* plugPtr = m_plug;
+    if (m_videoPlayerScreen) {
+        clearVideoPlayerFocus(m_videoPlayerScreen, plugPtr);
+        m_videoPlayerScreen = nullptr;
+    }
     m_plug = nullptr;
     m_editorSizeKnown = false;
     m_editorCoordinateScale = 1.0;
@@ -958,6 +1028,15 @@ bool FLPluginInstance::loadPlugin(int pluginIndex) {
         return false;
     }
 
+    if (entry.name == "Fruity Video Player" &&
+        !(m_videoPlayerScreen = initializeVideoPlayerScreen(reinterpret_cast<void*>(createFn)))) {
+        fprintf(stderr, "FloopHole: unsupported Fruity Video Player build or missing MacVCL screen state\n");
+        dlclose(hDylib);
+        m_dylibHandle = nullptr;
+        gCurrentLoadingInstance = nullptr;
+        return false;
+    }
+
     // DirectWave exports the legacy editor helper but uses the C++ audio ABI.
     m_isPascalABI = entry.name != "DirectWave" && dlsym(hDylib, "SetExternalAppHandle") != nullptr;
     void* hostPtr = m_isPascalABI ? (void*)&m_pascalHost : (void*)&m_cppHost;
@@ -995,6 +1074,7 @@ bool FLPluginInstance::loadPlugin(int pluginIndex) {
         plug = createFn(hostPtr, 1);
     }
     if (!plug) {
+        m_videoPlayerScreen = nullptr;
         if (m_cppHost.AppHandle) {
             CFRelease(m_cppHost.AppHandle);
             m_cppHost.AppHandle = nullptr;

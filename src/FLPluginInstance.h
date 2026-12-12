@@ -159,6 +159,9 @@ private:
     mutable std::recursive_mutex m_mutex;
 
     void* m_dylibHandle = nullptr;
+#ifdef __APPLE__
+    void* m_videoPlayerScreen = nullptr;
+#endif
     void* m_plug = nullptr;
     bool m_isPascalABI = true;
     bool m_isGenerator = true;

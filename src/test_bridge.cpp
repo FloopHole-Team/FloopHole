@@ -858,6 +858,7 @@ static void testPluginCatalog() {
     CHECK(!FLPluginScanner::isPluginExcluded("Newtone"));
     CHECK(!FLPluginScanner::isPluginExcluded("Edison"));
     CHECK(!FLPluginScanner::isPluginExcluded("Newtime"));
+    CHECK(!FLPluginScanner::isPluginExcluded("Fruity Video Player"));
     CHECK(FLPluginScanner::isPluginExcluded("Patcher"));
     FLPluginScannerTestAccess::setPlugins({});
     CHECK(scanner.getPluginIndices(true).empty());
