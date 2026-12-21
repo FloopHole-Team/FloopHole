@@ -326,6 +326,7 @@ void FLPluginInstance::unloadPlugin() {
     m_numInternalPresets = 0;
     ++m_pluginGeneration;
     if (!m_plug) {
+        m_latencySamples.store(0, std::memory_order_relaxed);
         m_editorSizeKnown = false;
         m_editorCoordinateScale = 1.0;
         m_samples.clear();
@@ -366,6 +367,7 @@ void FLPluginInstance::unloadPlugin() {
         destroyFn(plugPtr);
         gCurrentLoadingInstance = nullptr;
     }
+    m_latencySamples.store(0, std::memory_order_relaxed);
     m_samples.clear();
     m_channelSample = 0;
     m_parentNSView = nullptr;
@@ -429,6 +431,7 @@ bool FLPluginInstance::loadPlugin(int pluginIndex) {
     void* plug = createFn(hostPtr, 1);
     if (!plug) {
         gCurrentLoadingInstance = nullptr;
+        m_latencySamples.store(0, std::memory_order_relaxed);
         return false;
     }
 
@@ -947,6 +950,8 @@ intptr_t FLPluginInstance::handleHostDispatcher(intptr_t sender, intptr_t id, in
             return loadChannelSample("");
         case FHD_GetPath:
             return handleGetPath(index);
+        case FHD_SetLatency:
+            return setLatencySamples(value);
         case FHD_GetMixingTime:
         case FHD_GetPlaybackTime:
             return getTransportTime(index, value);

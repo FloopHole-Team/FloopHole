@@ -936,6 +936,24 @@ static void testNativeFilesAndPacks(FLPluginInstance& instance, FakePlugin& fake
     CHECK(!instance.loadPresetFromFile(empty.u8string()));
 }
 
+static void testLatencyReporting() {
+    FLPluginInstance instance(false);
+    FakePlugin fake;
+    FLPluginInstanceTestAccess::attach(instance, fake);
+    const auto report = [&](intptr_t samples) {
+        return instance.handleHostDispatcher(1, FHD_SetLatency, 0, samples);
+    };
+    CHECK(instance.getLatencySamples() == 0);
+    CHECK(report(2048) == 1 && instance.getLatencySamples() == 2048);
+    CHECK(report(-1) == 0);
+    CHECK(report(static_cast<intptr_t>(UINT32_MAX) + 1) == 0);
+    CHECK(instance.getLatencySamples() == 2048);
+    CHECK(report(0) == 1 && instance.getLatencySamples() == 0);
+    CHECK(report(1024) == 1);
+    instance.unloadPlugin();
+    CHECK(instance.getLatencySamples() == 0);
+}
+
 static void testInternalPresets(FLPluginInstance& instance, FakePlugin& fake) {
     CHECK(FPD_SetPreset == 9 && FPD_SetPlaying == 12 && FHD_SetNumPresets == 9);
     CHECK(FPE_MIDI_Vol == 3);
@@ -1514,6 +1532,7 @@ int main() {
 #ifdef _WIN32
     flbr::FLPluginInstanceTestAccess::testBufferCallbacks(instance);
 #endif
+    flbr::testLatencyReporting();
     flbr::testGain(instance);
     flbr::testEffectMix(instance, fake);
     flbr::FLPluginInstanceTestAccess::testUtilityRole(instance);

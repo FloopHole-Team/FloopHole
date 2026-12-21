@@ -6,6 +6,7 @@
 #include "FLPluginScanner.h"
 #include "BridgeEditorLayout.h"
 #include "FloopHoleFactory.h"
+#include "VST3LatencyNotifications.h"
 #import "ToolbarControls_mac.h"
 
 #include "pluginterfaces/base/funknown.h"
@@ -368,7 +369,7 @@ public:
                                           SpeakerArrangement* outputs, int32 numOuts) override;
     tresult PLUGIN_API getBusArrangement(BusDirection dir, int32 index, SpeakerArrangement& arr) override;
     tresult PLUGIN_API canProcessSampleSize(int32 symbolicSampleSize) override;
-    uint32 PLUGIN_API getLatencySamples() override { return 0; }
+    uint32 PLUGIN_API getLatencySamples() override { return m_flInstance.getLatencySamples(); }
     tresult PLUGIN_API setupProcessing(ProcessSetup& setup) override;
     tresult PLUGIN_API setProcessing(TBool state) override;
     tresult PLUGIN_API process(ProcessData& data) override;
@@ -411,6 +412,8 @@ private:
     FLPluginInstance m_flInstance;
     IComponentHandler* m_componentHandler = nullptr;
     FLBridgePlugView* m_activeView = nullptr;
+    NSTimer* m_latencyTimer = nil;
+    VST3LatencyNotifications m_latencyNotifications;
 
     double m_pitchBendNorm = 0.5;
     double m_modWheelNorm = 0.0;
@@ -1230,10 +1233,7 @@ FLBridgeComponent::FLBridgeComponent(const NativePluginClass& plugin)
 }
 
 FLBridgeComponent::~FLBridgeComponent() {
-    if (m_componentHandler) {
-        m_componentHandler->release();
-        m_componentHandler = nullptr;
-    }
+    setComponentHandler(nullptr);
 }
 
 tresult PLUGIN_API FLBridgeComponent::queryInterface(const TUID _iid, void** obj) {
@@ -1296,11 +1296,9 @@ tresult PLUGIN_API FLBridgeComponent::initialize(FUnknown* context) {
 }
 
 tresult PLUGIN_API FLBridgeComponent::terminate() {
+    setComponentHandler(nullptr);
+    m_latencyNotifications.setProcessingConfigured(false);
     m_flInstance.unloadPlugin();
-    if (m_componentHandler) {
-        m_componentHandler->release();
-        m_componentHandler = nullptr;
-    }
     m_initialized = false;
     return kResultOk;
 }
@@ -1517,6 +1515,7 @@ tresult PLUGIN_API FLBridgeComponent::setupProcessing(ProcessSetup& setup) {
     m_transportSampleRate = setup.sampleRate;
     m_flInstance.setSampleRate(setup.sampleRate);
     m_flInstance.setBlockSize(setup.maxSamplesPerBlock);
+    m_latencyNotifications.setProcessingConfigured(true);
     return kResultOk;
 }
 
@@ -1751,9 +1750,26 @@ tresult PLUGIN_API FLBridgeComponent::setParamNormalized(ParamID id, ParamValue 
 
 tresult PLUGIN_API FLBridgeComponent::setComponentHandler(IComponentHandler* handler) {
     if (m_componentHandler == handler) return kResultOk;
-    if (m_componentHandler) m_componentHandler->release();
+    if (handler && !m_latencyTimer) {
+        // The controller can outlive the editor, so poll on the main run loop.
+        m_latencyTimer = [NSTimer timerWithTimeInterval:VST3LatencyNotifications::intervalMs / 1000.0
+                                               repeats:YES block:^(NSTimer*) {
+            m_latencyNotifications.poll(*this, m_componentHandler);
+        }];
+        if (!m_latencyTimer) {
+            fprintf(stderr, "FloopHole: could not start latency notifications\n");
+            return kResultFalse;
+        }
+        [NSRunLoop.mainRunLoop addTimer:m_latencyTimer forMode:NSRunLoopCommonModes];
+    } else if (!handler) {
+        [m_latencyTimer invalidate];
+        m_latencyTimer = nil;
+    }
+    auto* previous = m_componentHandler;
     m_componentHandler = handler;
     if (m_componentHandler) m_componentHandler->addRef();
+    if (previous) previous->release();
+    m_latencyNotifications.resetHandler();
     return kResultOk;
 }
 

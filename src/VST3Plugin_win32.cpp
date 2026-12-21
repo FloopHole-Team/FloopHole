@@ -19,8 +19,10 @@
 #include "BridgeEditorLayout.h"
 #include "FloopHoleFactory.h"
 #include "ToolbarControls_win32.h"
+#include "VST3LatencyNotifications.h"
 #include "Win32EditorDrawing.h"
 #include "Win32EditorKeyboard.h"
+#include "Win32WindowClasses.h"
 
 #include "pluginterfaces/base/funknown.h"
 #include "pluginterfaces/base/ipluginbase.h"
@@ -218,7 +220,7 @@ public:
                                           SpeakerArrangement* outputs, int32 numOuts) override;
     tresult PLUGIN_API getBusArrangement(BusDirection dir, int32 index, SpeakerArrangement& arr) override;
     tresult PLUGIN_API canProcessSampleSize(int32 symbolicSampleSize) override;
-    uint32 PLUGIN_API getLatencySamples() override { return 0; }
+    uint32 PLUGIN_API getLatencySamples() override { return m_flInstance.getLatencySamples(); }
     tresult PLUGIN_API setupProcessing(ProcessSetup& setup) override;
     tresult PLUGIN_API setProcessing(TBool state) override;
     tresult PLUGIN_API process(ProcessData& data) override;
@@ -254,6 +256,11 @@ public:
     }
 
 private:
+    static LRESULT CALLBACK LatencyWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    static Win32WindowClasses& latencyWindowClasses();
+    bool startLatencyNotifications();
+    void stopLatencyNotifications();
+
     std::atomic<uint32> m_refCount{1};
     const NativePluginClass m_pluginClass;
     bool m_defaultIsEffect = false;
@@ -261,6 +268,8 @@ private:
     FLPluginInstance m_flInstance;
     IComponentHandler* m_componentHandler = nullptr;
     FLBridgePlugView* m_activeView = nullptr;
+    HWND m_latencyWindow = nullptr;
+    VST3LatencyNotifications m_latencyNotifications;
 
     double m_pitchBendNorm = 0.5;
     double m_modWheelNorm = 0.0;
@@ -1204,10 +1213,58 @@ FLBridgeComponent::FLBridgeComponent(const NativePluginClass& plugin)
 }
 
 FLBridgeComponent::~FLBridgeComponent() {
-    if (m_componentHandler) {
-        m_componentHandler->release();
-        m_componentHandler = nullptr;
+    setComponentHandler(nullptr);
+}
+
+static constexpr wchar_t kLatencyWindowClass[] = L"FloopHoleVST3LatencyWnd";
+static constexpr UINT_PTR kLatencyTimer = 1;
+
+LRESULT CALLBACK FLBridgeComponent::LatencyWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_NCCREATE) {
+        auto* create = reinterpret_cast<CREATESTRUCTW*>(lParam);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(create->lpCreateParams));
     }
+    if (msg == WM_TIMER && wParam == kLatencyTimer) {
+        auto* component = reinterpret_cast<FLBridgeComponent*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (component) component->m_latencyNotifications.poll(*component, component->m_componentHandler);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+Win32WindowClasses& FLBridgeComponent::latencyWindowClasses() {
+    static Win32WindowClasses classes({{kLatencyWindowClass, LatencyWndProc, 0, nullptr}});
+    return classes;
+}
+
+bool FLBridgeComponent::startLatencyNotifications() {
+    auto& classes = latencyWindowClasses();
+    const auto module = classes.acquire();
+    if (!module) return false;
+
+    // Keep host calls on the UI thread, including when there is no editor.
+    m_latencyWindow = CreateWindowExW(0, kLatencyWindowClass, L"", 0, 0, 0, 0, 0,
+        HWND_MESSAGE, nullptr, module, this);
+    if (m_latencyWindow && SetTimer(m_latencyWindow, kLatencyTimer, VST3LatencyNotifications::intervalMs, nullptr))
+        return true;
+
+    fprintf(stderr, "FloopHole: could not start latency notifications (%lu)\n", GetLastError());
+    if (m_latencyWindow) {
+        stopLatencyNotifications();
+    } else {
+        classes.release();
+    }
+    return false;
+}
+
+void FLBridgeComponent::stopLatencyNotifications() {
+    if (!m_latencyWindow) return;
+    KillTimer(m_latencyWindow, kLatencyTimer);
+    SetWindowLongPtrW(m_latencyWindow, GWLP_USERDATA, 0);
+    if (!DestroyWindow(m_latencyWindow))
+        fprintf(stderr, "FloopHole: could not destroy latency notification window (%lu)\n", GetLastError());
+    m_latencyWindow = nullptr;
+    latencyWindowClasses().release();
 }
 
 tresult PLUGIN_API FLBridgeComponent::queryInterface(const TUID _iid, void** obj) {
@@ -1271,11 +1328,9 @@ tresult PLUGIN_API FLBridgeComponent::initialize(FUnknown* context) {
 }
 
 tresult PLUGIN_API FLBridgeComponent::terminate() {
+    setComponentHandler(nullptr);
+    m_latencyNotifications.setProcessingConfigured(false);
     m_flInstance.unloadPlugin();
-    if (m_componentHandler) {
-        m_componentHandler->release();
-        m_componentHandler = nullptr;
-    }
     m_initialized = false;
     return kResultOk;
 }
@@ -1483,6 +1538,7 @@ tresult PLUGIN_API FLBridgeComponent::setupProcessing(ProcessSetup& setup) {
     m_transportSampleRate = setup.sampleRate;
     m_flInstance.setSampleRate(setup.sampleRate);
     m_flInstance.setBlockSize(setup.maxSamplesPerBlock);
+    m_latencyNotifications.setProcessingConfigured(true);
     return kResultOk;
 }
 
@@ -1714,9 +1770,13 @@ tresult PLUGIN_API FLBridgeComponent::setParamNormalized(ParamID id, ParamValue 
 
 tresult PLUGIN_API FLBridgeComponent::setComponentHandler(IComponentHandler* handler) {
     if (m_componentHandler == handler) return kResultOk;
-    if (m_componentHandler) m_componentHandler->release();
+    if (handler && !m_latencyWindow && !startLatencyNotifications()) return kResultFalse;
+    if (!handler) stopLatencyNotifications();
+    auto* previous = m_componentHandler;
     m_componentHandler = handler;
     if (m_componentHandler) m_componentHandler->addRef();
+    if (previous) previous->release();
+    m_latencyNotifications.resetHandler();
     return kResultOk;
 }
 

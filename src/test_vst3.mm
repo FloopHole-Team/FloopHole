@@ -434,6 +434,7 @@ public:
 class TestComponentHandler : public IComponentHandler {
 public:
     std::vector<std::pair<ParamID, ParamValue>> edits;
+    std::vector<int32> restarts;
     bool editing = false;
     ParamID active = 0;
 
@@ -465,7 +466,11 @@ public:
         editing = false;
         return kResultOk;
     }
-    tresult PLUGIN_API restartComponent(int32) override { return kResultOk; }
+    tresult PLUGIN_API restartComponent(int32 flags) override {
+        CHECK([NSThread isMainThread]);
+        restarts.push_back(flags);
+        return kResultOk;
+    }
 };
 
 static double dominantFrequency(const std::vector<float>& signal) {
@@ -647,6 +652,84 @@ static PClassInfo nativeClassInfo(IPluginFactory* factory, const char* name) {
     fprintf(stderr, "Missing FloopHole class: %s\n", name);
     CHECK(false);
     return {};
+}
+
+static void verifyVSTLatency() {
+    void* bundle = dlopen("./build/VST3/FloopHole.vst3/Contents/MacOS/FloopHole", RTLD_NOW);
+    CHECK(bundle);
+    auto entry = reinterpret_cast<BundleEntryFn>(dlsym(bundle, "bundleEntry"));
+    auto factoryFn = reinterpret_cast<GetPluginFactoryFn>(dlsym(bundle, "GetPluginFactory"));
+    auto bundleExit = reinterpret_cast<BundleExitFn>(dlsym(bundle, "bundleExit"));
+    CHECK(entry && factoryFn && bundleExit && entry(nullptr));
+    IPluginFactory* factory = factoryFn();
+    CHECK(factory);
+    const auto info = nativeClassInfo(factory, "Multiband Delay");
+    IComponent* component = nullptr;
+    CHECK(factory->createInstance(info.cid, IComponent::iid, reinterpret_cast<void**>(&component)) == kResultOk);
+    CHECK(component && component->initialize(nullptr) == kResultOk);
+    IAudioProcessor* processor = nullptr;
+    IEditController* controller = nullptr;
+    CHECK(component->queryInterface(IAudioProcessor::iid, reinterpret_cast<void**>(&processor)) == kResultOk);
+    CHECK(component->queryInterface(IEditController::iid, reinterpret_cast<void**>(&controller)) == kResultOk);
+
+    TestParameterChanges mode;
+    mode.id = kNoParamId;
+    for (int32 i = 0; i < controller->getParameterCount(); ++i) {
+        ParameterInfo parameter{};
+        CHECK(controller->getParameterInfo(i, parameter) == kResultOk);
+        if (std::u16string(parameter.title) == u"Filter mode") {
+            mode.id = parameter.id;
+            break;
+        }
+    }
+    CHECK(mode.id != kNoParamId);
+    TestComponentHandler handler;
+    CHECK(controller->setComponentHandler(&handler) == kResultOk);
+    constexpr int frames = 512;
+    ProcessSetup setup{kRealtime, kSample32, frames, 48000.0};
+    CHECK(processor->setupProcessing(setup) == kResultOk);
+    CHECK(component->setActive(true) == kResultOk && processor->setProcessing(true) == kResultOk);
+
+    const auto renderMode = [&](ParamValue value, const char16_t* name) {
+        mode.value = value;
+        float silence[frames]{}, left[frames]{}, right[frames]{};
+        float* inputChannels[] = {silence, silence};
+        float* outputChannels[] = {left, right};
+        AudioBusBuffers input, output;
+        input.numChannels = output.numChannels = 2;
+        input.channelBuffers32 = inputChannels;
+        output.channelBuffers32 = outputChannels;
+        ProcessData data;
+        data.numSamples = frames;
+        data.numInputs = data.numOutputs = 1;
+        data.inputs = &input;
+        data.outputs = &output;
+        data.inputParameterChanges = &mode;
+        std::thread render([&] {
+            for (int i = 0; i < 8; ++i) CHECK(processor->process(data) == kResultOk);
+        });
+        render.join();
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+        String128 display{};
+        CHECK(controller->getParamStringByValue(mode.id, value, display) == kResultOk);
+        CHECK(std::u16string(display) == name);
+        return processor->getLatencySamples();
+    };
+
+    CHECK(renderMode(0.0, u"GENTLE") == 0 && handler.restarts.empty());
+    const auto latency = renderMode(1.0, u"LINEAR PHASE");
+    CHECK(latency > 0 && handler.restarts == std::vector<int32>{kLatencyChanged});
+    CHECK(renderMode(1.0, u"LINEAR PHASE") == latency && handler.restarts.size() == 1);
+    CHECK(renderMode(0.0, u"GENTLE") == 0);
+    CHECK((handler.restarts == std::vector<int32>{kLatencyChanged, kLatencyChanged}));
+    CHECK(processor->setProcessing(false) == kResultOk && component->setActive(false) == kResultOk);
+    CHECK(component->terminate() == kResultOk);
+    controller->release();
+    processor->release();
+    component->release();
+    factory->release();
+    CHECK(bundleExit() && dlclose(bundle) == 0);
+    fprintf(stderr, "Multiband Delay reported %u samples of Linear Phase latency and notified the host\n", latency);
 }
 
 static void replaceStateIdentity(TestMemoryStream& state, const std::string& identity) {
@@ -3304,6 +3387,10 @@ int main(int argc, char** argv) {
             return 0;
         }
         [NSApplication sharedApplication];
+        if (argc > 1 && strcmp(argv[1], "--latency") == 0) {
+            verifyVSTLatency();
+            return 0;
+        }
         if (argc > 1 && strcmp(argv[1], "--notebook-caret") == 0) {
             if (argc > 2) verifyNotebookKeyboard(argv[2], true, true);
             else for (const char* name : {"Fruity NoteBook", "Fruity NoteBook 2"})

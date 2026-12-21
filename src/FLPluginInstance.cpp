@@ -104,6 +104,15 @@ bool FLPluginInstance::setEffectMix(double value) {
     return true;
 }
 
+intptr_t FLPluginInstance::setLatencySamples(intptr_t value) {
+    if (value < 0 || static_cast<uintptr_t>(value) > UINT32_MAX) {
+        std::fprintf(stderr, "FloopHole: invalid native latency %lld samples\n", static_cast<long long>(value));
+        return 0;
+    }
+    m_latencySamples.store(static_cast<uint32_t>(value), std::memory_order_relaxed);
+    return 1;
+}
+
 void FLPluginInstance::applyOutputControl(float* outL, float* outR, int32_t frames) {
     if (!m_isInstrument) {
         const double target = getEffectMix();

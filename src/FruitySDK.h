@@ -77,7 +77,7 @@ constexpr intptr_t FHD_CheckProdCode    = 26;
 constexpr intptr_t FHD_LocateDataFile   = 14;
 constexpr intptr_t FHD_TicksToTime      = 16;
 constexpr intptr_t FHD_GetPath          = 29;
-constexpr intptr_t FHD_SetLatency       = 30;
+constexpr intptr_t FHD_SetLatency       = 30; // Value = latency in samples
 constexpr intptr_t FHD_CallDownloader   = 31;
 constexpr intptr_t FHD_GetMixingTime    = 36;
 constexpr intptr_t FHD_GetPlaybackTime  = 37;

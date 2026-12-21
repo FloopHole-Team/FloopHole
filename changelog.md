@@ -1,6 +1,8 @@
 # Changelog
 
-The first version heading below is the version used when compiling FloopHole.
+## [1.3.1 (unreleased)]
+
+- Fix Plugin Delay Compensation for plugins that report latency (including Multiband Delay). #5
 
 ## [1.3.0]
 
@@ -10,8 +12,7 @@ The first version heading below is the version used when compiling FloopHole.
 
 ## [1.2.1]
 
-- Fix FLEX 2 preset discovery and playback with FL Studio 2026.2 on Windows.
-- Fix FLEX 2 preset discovery and playback with FL Studio 2026.2 on macOS.
+- Fix FLEX 2 preset discovery and playback with FL Studio 2026.2 on Windows and macOS.
 - Fix mouse-wheel and trackpad scrolling in the FLEX 2 Store on macOS.
 
 ## [1.2.0]

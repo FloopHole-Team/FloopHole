@@ -55,6 +55,7 @@ public:
     void setSampleRate(double sampleRate);
     void setBlockSize(int32_t maxBlockSize);
     void setEnabled(bool enabled);
+    uint32_t getLatencySamples() const { return m_latencySamples.load(std::memory_order_relaxed); }
     double getMasterVolume() const { return m_masterVolume.load(std::memory_order_relaxed); }
     bool setMasterVolume(double value);
     double getEffectMix() const { return m_effectMix.load(std::memory_order_relaxed); }
@@ -154,6 +155,7 @@ private:
 
     void updateTransport(double tempo, double quarters, bool playing, double seconds,
                          int32_t numerator, int32_t denominator, int32_t frames);
+    intptr_t setLatencySamples(intptr_t value);
     intptr_t getTransportTime(intptr_t format, intptr_t value);
     intptr_t ticksToSongTime(intptr_t destination, intptr_t ticks);
     mutable std::recursive_mutex m_mutex;
@@ -177,6 +179,7 @@ private:
     int32_t m_midiResolution = FromMIDI_Max;
 
     double m_sampleRate = 44100.0;
+    std::atomic<uint32_t> m_latencySamples{0};
     std::atomic<double> m_masterVolume{kDefaultMasterVolume};
     double m_masterGain = kDefaultWrapperGain;
     double m_masterGainTarget = kDefaultWrapperGain;
