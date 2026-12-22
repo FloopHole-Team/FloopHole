@@ -1,3 +1,4 @@
 /build*/
+/release/
 /third_party/
 .DS_Store

@@ -63,25 +63,28 @@ Requirements: macOS, Xcode Command Line Tools (or Xcode), CMake 3.20+, and Git.
 Install the command line tools with `xcode-select --install`. If using Homebrew,
 install CMake with `brew install cmake`.
 
-From the repository root, after initializing the SDK:
+From the repository root:
 
 ```sh
-cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
-cmake --build build --target FloopHole --parallel
+./scripts/build-macos.sh
 ```
 
-The output is `build/VST3/FloopHole.vst3`, a universal Apple Silicon + Intel
+The script initializes the SDK and builds only the macOS plugin, even if MinGW-w64
+is installed. The output is `build-macos/VST3/FloopHole.vst3`, a universal Apple Silicon + Intel
 bundle targeting macOS 12.0 or newer. It is ad-hoc signed automatically for
 local use; this is not Developer ID signing or notarization. To build just one
-architecture, replace `arm64;x86_64` with `arm64` or `x86_64` when configuring a
-new build directory. The host and the installed FL Studio plugins must support
+architecture, configure a separate CMake build directory with
+`CMAKE_OSX_ARCHITECTURES` set to `arm64` or `x86_64`. The host and the installed FL Studio plugins must support
 the architecture you run.
+
+The script also creates `release/FloopHole-<version>-macos-universal.zip`, with
+the version taken from the latest release heading in [changelog.md](./changelog.md).
 
 Install the bundle in your per-user VST3 folder and rescan plugins in your DAW:
 
 ```sh
 mkdir -p "$HOME/Library/Audio/Plug-Ins/VST3"
-ditto build/VST3/FloopHole.vst3 "$HOME/Library/Audio/Plug-Ins/VST3/FloopHole.vst3"
+ditto build-macos/VST3/FloopHole.vst3 "$HOME/Library/Audio/Plug-Ins/VST3/FloopHole.vst3"
 ```
 
 Quit your DAW before replacing an installed bundle, then restart it. An already
@@ -108,11 +111,7 @@ cmake --build build-windows --config Release --target FloopHole --parallel
 
 Windows cannot build this project's macOS target with the supplied toolchains.
 Use a Mac with Xcode Command Line Tools, or a macOS CI runner, and follow
-the macOS setup above. After that initial setup, repeat Mac builds with:
-
-```sh
-cmake --build build --target FloopHole --parallel
-```
+the macOS setup above.
 
 Outputs:
 
@@ -147,14 +146,19 @@ Install the MinGW-w64 compiler in addition to the macOS build prerequisites:
 brew install mingw-w64
 ```
 
-Initialize the SDK as above, then use a separate build directory:
+From the repository root, build both versions:
 
 ```sh
-cmake -S . -B build-win64 -G "Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake -DCMAKE_BUILD_TYPE=Release
-cmake --build build-win64 --target FloopHole --parallel
+./scripts/build-macos-windows.sh
 ```
 
-The Windows outputs are `build-win64/VST3/FloopHole.vst3` (bundle directory)
-and `build-win64/VST3/FloopHole_x64.vst3` (standalone binary). These require a
-Windows x64 host and Windows FL Studio plugins; cross-compiling does not make
-Windows plugins loadable on macOS.
+The macOS bundle stays in `build-macos/VST3/`. The Windows outputs are
+`build-win64/VST3/FloopHole.vst3` (bundle directory),
+`build-win64/VST3/FloopHole_x64.vst3` (standalone binary), and
+`build-win64/VST3/FloopHole_x64.zip` (standalone distribution with license notices).
+The script creates two separate release archives:
+`release/FloopHole-<version>-macos-universal.zip` and
+`release/FloopHole-<version>-windows-x64.zip`. Each contains a VST3 bundle
+and its license notices.
+These require a Windows x64 host and Windows FL Studio plugins; cross-compiling
+does not make Windows plugins loadable on macOS.
