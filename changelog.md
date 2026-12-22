@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.3.1 (unreleased)]
+## [1.3.1]
 
 - Fix Plugin Delay Compensation for plugins that report latency (including Multiband Delay). #5
 
